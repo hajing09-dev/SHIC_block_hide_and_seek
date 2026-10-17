@@ -13,11 +13,13 @@ namespace SHIC.Props
         [SerializeField] private Vector3 centerOffset = Vector3.zero;
 
         [Header("컴포넌트 캐싱 (비어있을 시 자동 탐색)")]
+        [SerializeField] private Mesh originalMesh;
         [SerializeField] private MeshFilter meshFilter;
         [SerializeField] private MeshRenderer meshRenderer;
         [SerializeField] private Collider sourceCollider;
 
         public string PropName => string.IsNullOrEmpty(propName) ? gameObject.name : propName;
+        public Mesh OriginalMesh { get => originalMesh; set => originalMesh = value; }
 
         private void Reset()
         {
@@ -35,11 +37,46 @@ namespace SHIC.Props
             if (meshRenderer == null) meshRenderer = GetComponent<MeshRenderer>();
             if (sourceCollider == null) sourceCollider = GetComponent<Collider>();
             if (string.IsNullOrEmpty(propName)) propName = gameObject.name;
+
+            // 정적 배칭(Static Batching)에 의해 메쉬가 병합되기 전의 순수 원본 에셋 메쉬 영구 보존
+            if (originalMesh == null && meshFilter != null && meshFilter.sharedMesh != null && !meshFilter.sharedMesh.name.StartsWith("Combined Mesh"))
+            {
+                originalMesh = meshFilter.sharedMesh;
+            }
+            if (originalMesh == null)
+            {
+                MeshCollider mc = GetComponent<MeshCollider>();
+                if (mc != null && mc.sharedMesh != null && !mc.sharedMesh.name.StartsWith("Combined Mesh"))
+                {
+                    originalMesh = mc.sharedMesh;
+                }
+            }
         }
 
         public Mesh GetMesh()
         {
-            return meshFilter != null ? meshFilter.sharedMesh : null;
+            // 1순위: 에디터/초기화 시점에 캐싱된 순수 원본 에셋 메쉬
+            if (originalMesh != null && !originalMesh.name.StartsWith("Combined Mesh"))
+            {
+                return originalMesh;
+            }
+
+            // 2순위: MeshCollider의 메쉬 (Unity Static Batching에 의해 절대 변형되지 않는 불변 원본)
+            MeshCollider mc = GetComponent<MeshCollider>();
+            if (mc != null && mc.sharedMesh != null && !mc.sharedMesh.name.StartsWith("Combined Mesh"))
+            {
+                originalMesh = mc.sharedMesh;
+                return originalMesh;
+            }
+
+            // 3순위: MeshFilter의 메쉬 (배칭되지 않은 경우)
+            if (meshFilter != null && meshFilter.sharedMesh != null && !meshFilter.sharedMesh.name.StartsWith("Combined Mesh"))
+            {
+                originalMesh = meshFilter.sharedMesh;
+                return originalMesh;
+            }
+
+            return originalMesh != null ? originalMesh : (meshFilter != null ? meshFilter.sharedMesh : null);
         }
 
         public Material[] GetMaterials()
@@ -49,7 +86,8 @@ namespace SHIC.Props
 
         public Vector3 GetScale()
         {
-            return transform.localScale;
+            Vector3 s = transform.lossyScale;
+            return new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
         }
 
         public Vector3 GetCenterOffset()

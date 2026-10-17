@@ -22,6 +22,9 @@ namespace SHIC.Hider
         [SerializeField] private BoxCollider playerBoxCollider;
         [SerializeField] private CharacterController characterController;
 
+        [Header("디버그 모드 (F4 키로 런타임 토글)")]
+        [SerializeField] private bool debugMode = false;
+
         [Header("정밀 타겟 복제 토큰 설정")]
         [SerializeField] private int maxPrecisionTokens = 2;
         [SerializeField] private int currentPrecisionTokens = 2;
@@ -37,22 +40,42 @@ namespace SHIC.Hider
         private Vector3 defaultVisualLocalPos;
         private Vector3 defaultColliderCenter;
         private Vector3 defaultColliderSize;
+        private float defaultControllerHeight = 1.8f;
+        private float defaultControllerRadius = 0.4f;
+        private Vector3 defaultControllerCenter = new Vector3(0, 0.9f, 0);
+        private float defaultControllerStepOffset = 0.3f;
 
+        public GameObject VisualRoot => visualRoot;
         public bool IsMorphed => isMorphed;
         public string CurrentPropName => currentPropName;
         public int CurrentPrecisionTokens => currentPrecisionTokens;
         public int MaxPrecisionTokens => maxPrecisionTokens;
+        public bool DebugMode
+        {
+            get => debugMode;
+            set
+            {
+                debugMode = value;
+                OnPrecisionTokensChanged?.Invoke(currentPrecisionTokens, maxPrecisionTokens);
+            }
+        }
 
         public event Action<string> OnMorphed;
         public event Action<string, bool> OnMorphedWithMode; // propName, isPrecision
         public event Action OnReverted;
         public event Action<int, int> OnPrecisionTokensChanged; // current, max
+        public event Action<Vector3> OnMorphDimensionsChanged; // localSize
 
         private void Awake()
         {
             if (visualRoot == null && targetMeshFilter != null)
             {
                 visualRoot = targetMeshFilter.gameObject;
+            }
+            if (visualRoot == null)
+            {
+                Transform vm = transform.Find("VisualModel");
+                if (vm != null) visualRoot = vm.gameObject;
             }
 
             if (targetMeshFilter != null)
@@ -65,14 +88,30 @@ namespace SHIC.Hider
             }
             if (visualRoot != null)
             {
-                defaultVisualScale = visualRoot.transform.localScale;
+                defaultVisualScale = visualRoot.transform.localScale != Vector3.zero 
+                    ? visualRoot.transform.localScale 
+                    : new Vector3(0.8f, 0.9f, 0.8f);
                 defaultVisualLocalPos = visualRoot.transform.localPosition;
+            }
+            else
+            {
+                defaultVisualScale = new Vector3(0.8f, 0.9f, 0.8f);
+                defaultVisualLocalPos = new Vector3(0, 0.9f, 0);
             }
 
             if (playerBoxCollider != null)
             {
+                playerBoxCollider.isTrigger = true;
                 defaultColliderCenter = playerBoxCollider.center;
                 defaultColliderSize = playerBoxCollider.size;
+            }
+
+            if (characterController != null)
+            {
+                defaultControllerHeight = characterController.height;
+                defaultControllerRadius = characterController.radius;
+                defaultControllerCenter = characterController.center;
+                defaultControllerStepOffset = characterController.stepOffset;
             }
 
             currentPrecisionTokens = maxPrecisionTokens;
@@ -99,8 +138,8 @@ namespace SHIC.Hider
         {
             if (prop == null) return false;
 
-            // 정밀 타겟 복제일 경우 토큰 잔여량 확인 및 차감
-            if (isPrecision)
+            // 정밀 타겟 복제일 경우 토큰 잔여량 확인 및 차감 (디버그 모드일 때는 무제한 복제 허용)
+            if (isPrecision && !debugMode)
             {
                 if (currentPrecisionTokens <= 0)
                 {
@@ -120,7 +159,7 @@ namespace SHIC.Hider
                 return false;
             }
 
-            // 1. 메시 & 머티리얼 적용
+            // 1. 메시 & 머티리얼 적용 및 렌더러 활성화
             if (targetMeshFilter != null)
             {
                 targetMeshFilter.sharedMesh = sourceMesh;
@@ -128,37 +167,78 @@ namespace SHIC.Hider
             if (targetMeshRenderer != null)
             {
                 targetMeshRenderer.sharedMaterials = sourceMaterials;
+                targetMeshRenderer.enabled = true;
             }
 
-            // 2. 콜라이더 및 크기 조정
-            Collider sourceCol = prop.GetSourceCollider();
-            if (playerBoxCollider != null && sourceCol != null)
-            {
-                Bounds bounds = sourceCol.bounds;
-                Vector3 worldSize = bounds.size;
-                Vector3 parentScale = transform.lossyScale;
-                Vector3 localSize = new Vector3(
-                    parentScale.x > 0 ? worldSize.x / parentScale.x : worldSize.x,
-                    parentScale.y > 0 ? worldSize.y / parentScale.y : worldSize.y,
-                    parentScale.z > 0 ? worldSize.z / parentScale.z : worldSize.z
-                );
+            // 2. 사물 실제 스케일 및 바닥(Y=0) 피벗 정렬
+            Vector3 propScale = prop.GetScale();
+            if (propScale == Vector3.zero) propScale = Vector3.one;
 
+            if (visualRoot != null)
+            {
+                visualRoot.transform.localScale = propScale;
+                visualRoot.transform.localRotation = Quaternion.identity;
+
+                // 메쉬 바운드의 최하단(min.y)과 XZ 중심을 계산하여
+                // 사물의 바닥면이 로컬 Y = 0에 닿고 중심이 로컬 (0, 0)에 오도록 정렬
+                Bounds meshBounds = sourceMesh.bounds;
+                float bottomOffsetY = -meshBounds.min.y * propScale.y;
+                float centerOffsetX = -meshBounds.center.x * propScale.x;
+                float centerOffsetZ = -meshBounds.center.z * propScale.z;
+
+                visualRoot.transform.localPosition = new Vector3(centerOffsetX, bottomOffsetY, centerOffsetZ);
+            }
+
+            // 3. 콜라이더 및 CharacterController 히트박스 크기 조정
+            // 메쉬의 원본 바운드에 사물 스케일을 적용하여 회전 무관 순수 로컬 크기 산출
+            Vector3 localSize = Vector3.Scale(sourceMesh.bounds.size, propScale);
+
+            // 안전 가드: 크기가 너무 작지 않도록 보정
+            localSize.x = Mathf.Max(localSize.x, 0.08f);
+            localSize.y = Mathf.Max(localSize.y, 0.08f);
+            localSize.z = Mathf.Max(localSize.z, 0.08f);
+
+            // BoxCollider 크기 및 중심 (지면 Y=0 기준 밀착, Trigger로 설정하여 이동 충돌 간섭 차단 및 술래 사격 감지)
+            if (playerBoxCollider != null)
+            {
+                playerBoxCollider.isTrigger = true;
                 playerBoxCollider.size = localSize;
                 playerBoxCollider.center = new Vector3(0, localSize.y * 0.5f, 0) + prop.GetCenterOffset();
+            }
 
-                if (characterController != null)
-                {
-                    characterController.height = Mathf.Max(localSize.y, 0.5f);
-                    characterController.radius = Mathf.Max(Mathf.Max(localSize.x, localSize.z) * 0.5f, 0.2f);
-                    characterController.center = playerBoxCollider.center;
-                }
+            // CharacterController 히트박스 동적 조정
+            if (characterController != null)
+            {
+                characterController.enabled = false;
+
+                // 수평 반경: 최소/최대 폭을 자연스럽게 보간하여 틈새 이동성과 외형 판정의 균형 확보
+                float minHorizontal = Mathf.Min(localSize.x, localSize.z);
+                float maxHorizontal = Mathf.Max(localSize.x, localSize.z);
+                float idealRadius = Mathf.Lerp(minHorizontal, maxHorizontal, 0.35f) * 0.5f;
+
+                // 최소 0.06m (작은 캔/병이 좁은 틈새 통과 가능) ~ 최대 0.85m (골목길/문 통과 가능)
+                float ccRadius = Mathf.Clamp(idealRadius, 0.06f, 0.85f);
+                // Unity CC 제약: height >= radius * 2.05f
+                float ccHeight = Mathf.Max(localSize.y, ccRadius * 2.05f);
+
+                characterController.radius = ccRadius;
+                characterController.height = ccHeight;
+                characterController.center = new Vector3(0, ccHeight * 0.5f, 0);
+
+                // 작은 사물에서 캡슐 붕괴 및 에러 방지용 stepOffset 동적 클램핑
+                characterController.stepOffset = Mathf.Min(0.3f, ccHeight * 0.35f);
+
+                characterController.enabled = true;
             }
 
             isMorphed = true;
             currentPropName = prop.PropName;
             OnMorphed?.Invoke(currentPropName);
             OnMorphedWithMode?.Invoke(currentPropName, isPrecision);
-            Debug.Log($"[PropMorpher] '{(isPrecision ? "🎯 [정밀 복제]" : "🎲 [무작위 변신]")}' '{currentPropName}'(으)로 변신 완료! (남은 복제권: {currentPrecisionTokens}/{maxPrecisionTokens})");
+            OnMorphDimensionsChanged?.Invoke(localSize);
+
+            string modeTag = debugMode ? "🛠️ [디버그 무제한]" : (isPrecision ? "🎯 [정밀 복제]" : "🎲 [무작위 변신]");
+            Debug.Log($"[PropMorpher] {modeTag} '{currentPropName}'(으)로 변신 완료! (크기: {localSize}, 남은 복제권: {currentPrecisionTokens}/{maxPrecisionTokens})");
             return true;
         }
 
@@ -202,22 +282,34 @@ namespace SHIC.Hider
             if (targetMeshRenderer != null)
             {
                 targetMeshRenderer.sharedMaterials = defaultMaterials;
+                targetMeshRenderer.enabled = true;
             }
             if (visualRoot != null)
             {
-                visualRoot.transform.localScale = defaultVisualScale;
+                visualRoot.transform.localScale = defaultVisualScale != Vector3.zero ? defaultVisualScale : new Vector3(0.8f, 0.9f, 0.8f);
                 visualRoot.transform.localPosition = defaultVisualLocalPos;
+                visualRoot.transform.localRotation = Quaternion.identity;
             }
             if (playerBoxCollider != null)
             {
                 playerBoxCollider.center = defaultColliderCenter;
                 playerBoxCollider.size = defaultColliderSize;
             }
+            if (characterController != null)
+            {
+                characterController.enabled = false;
+                characterController.height = defaultControllerHeight > 0 ? defaultControllerHeight : 1.8f;
+                characterController.radius = defaultControllerRadius > 0 ? defaultControllerRadius : 0.4f;
+                characterController.center = defaultControllerCenter;
+                characterController.stepOffset = defaultControllerStepOffset > 0 ? defaultControllerStepOffset : 0.3f;
+                characterController.enabled = true;
+            }
 
             isMorphed = false;
             currentPropName = "Default Robot";
             OnReverted?.Invoke();
-            Debug.Log("[PropMorpher] 기본 로봇 외형으로 복구되었습니다.");
+            OnMorphDimensionsChanged?.Invoke(defaultColliderSize);
+            Debug.Log("[PropMorpher] 기본 로봇 외형 및 히트박스로 복구되었습니다.");
         }
     }
 }

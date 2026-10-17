@@ -36,6 +36,7 @@ namespace SHIC.UI
             {
                 hiderController.OnLockModeChanged += UpdateLockModeUI;
                 hiderController.OnCapturedEvent += HandleCapturedUI;
+                hiderController.OnDebugModeChanged += HandleDebugModeUI;
             }
 
             if (propMorpher != null)
@@ -57,6 +58,7 @@ namespace SHIC.UI
             {
                 hiderController.OnLockModeChanged -= UpdateLockModeUI;
                 hiderController.OnCapturedEvent -= HandleCapturedUI;
+                hiderController.OnDebugModeChanged -= HandleDebugModeUI;
             }
             if (propMorpher != null)
             {
@@ -85,7 +87,8 @@ namespace SHIC.UI
         {
             if (currentPropText != null)
             {
-                currentPropText.text = $"DISGUISE: {propName.ToUpper()}";
+                string tag = (hiderController != null && hiderController.DebugMode) ? " [DEBUG: NO CD]" : "";
+                currentPropText.text = $"DISGUISE: {propName.ToUpper()}{tag}";
             }
         }
 
@@ -93,12 +96,28 @@ namespace SHIC.UI
         {
             if (precisionTokensText != null)
             {
-                string diamonds = "";
-                for (int i = 0; i < max; i++)
+                if (hiderController != null && hiderController.DebugMode)
                 {
-                    diamonds += (i < current) ? "◆ " : "◇ ";
+                    precisionTokensText.text = $"[E] PRECISION: [DEBUG: INF] [F4 HITBOX ON]";
                 }
-                precisionTokensText.text = $"[E] PRECISION MORPH: {diamonds}({current}/{max})";
+                else
+                {
+                    string icons = "";
+                    for (int i = 0; i < max; i++)
+                    {
+                        icons += (i < current) ? "[*] " : "[-] ";
+                    }
+                    precisionTokensText.text = $"[E] PRECISION MORPH: {icons}({current}/{max})";
+                }
+            }
+        }
+
+        private void HandleDebugModeUI(bool isDebug)
+        {
+            if (propMorpher != null)
+            {
+                UpdateTokensUI(propMorpher.CurrentPrecisionTokens, propMorpher.MaxPrecisionTokens);
+                UpdatePropText(propMorpher.CurrentPropName);
             }
         }
 

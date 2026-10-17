@@ -187,7 +187,7 @@ namespace SHIC.EditorTools
             prop.AutoSetupComponents();
         }
 
-        private static GameObject CreateHiderPlayer(Vector3 spawnPos, string name = "Player_Hider")
+        public static GameObject CreateHiderPlayer(Vector3 spawnPos, string name = "Player_Hider")
         {
             GameObject player = new GameObject(name);
             player.transform.position = spawnPos;
@@ -226,6 +226,8 @@ namespace SHIC.EditorTools
             // 스크립트 연결
             PropMorpher morpher = player.AddComponent<PropMorpher>();
             HiderController controller = player.AddComponent<HiderController>();
+            RobotClueModule clueModule = player.AddComponent<RobotClueModule>();
+            player.AddComponent<HitboxVisualizer>();
             player.AddComponent<SoundHintModule>();
 
             AudioSource audio = player.AddComponent<AudioSource>();
@@ -244,11 +246,17 @@ namespace SHIC.EditorTools
             soController.FindProperty("morpher").objectReferenceValue = morpher;
             soController.ApplyModifiedProperties();
 
+            SerializedObject soClue = new SerializedObject(clueModule);
+            soClue.FindProperty("visualRoot").objectReferenceValue = visual.transform;
+            soClue.FindProperty("propMorpher").objectReferenceValue = morpher;
+            soClue.FindProperty("hiderController").objectReferenceValue = controller;
+            soClue.ApplyModifiedProperties();
+
             Undo.RegisterCreatedObjectUndo(player, "Create Hider Player");
             return player;
         }
 
-        private static GameObject CreateSeekerPlayer(Vector3 spawnPos)
+        public static GameObject CreateSeekerPlayer(Vector3 spawnPos)
         {
             GameObject player = new GameObject("Player_Seeker");
             player.transform.position = spawnPos;
@@ -285,7 +293,7 @@ namespace SHIC.EditorTools
             return player;
         }
 
-        private static void CreateHiderDummy(Vector3 spawnPos, string name)
+        public static void CreateHiderDummy(Vector3 spawnPos, string name)
         {
             GameObject dummyGo = new GameObject(name);
             dummyGo.transform.position = spawnPos;

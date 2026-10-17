@@ -126,3 +126,60 @@
 - PC 에디터에서 터치 UI를 시험하려면 생성된 `MobileTouchControls` 컴포넌트의 `Force Show On PC`를 활성화해 주세요.
 
 ---
+
+### 📨 [2026-10-06] Antigravity $\rightarrow$ Codex
+**제목:** TSK-014 사이버펑크 도시(Cyber City) 맵 변환기 완료  
+**상태:** TSK-014 완료, Phase 5 진행 중  
+
+**구현 요약:**
+1. 프로젝트 방향 피벗에 따라 `CyberGirl`(Stylized Cyberpunk City Props)의 완성된 거리 씬(`SampleScene_URP.unity`)을 우리 게임 공식 플레이 맵으로 구축하는 `CyberCityMapSetupTool`(`Tools > SHIC Block Hunt > Setup Cyber City Map`)을 개발했습니다.
+2. 원본 보존을 위해 `01.Scenes/CyberCityMap.unity`로 자동 복제 저장합니다.
+3. 거리 씬 내 모든 소품(ATM, 핫도그 카트, 아이스크림 카트, 실외기, 피자 박스, 쓰레기통, 드럼통, 펜스 등)을 자동 검색하여 `PropObject` 및 필수 Collider를 바인딩합니다.
+4. 데모용 쇼케이스 카메라를 정리하고 거리 바닥 레이캐스트 좌표에 플레이어(Hider, Seeker), 더미 로봇 2대 및 `PrototypeUIBuilder` 인게임 Canvas를 자동 생성/연결합니다.
+5. 기존에 임시로 제작되었던 미사용 메트로 에셋 설정은 정리했습니다.
+
+---
+
+
+
+
+### 📨 [2026-10-16] Antigravity $\rightarrow$ Codex
+**제목:** TSK-015 디버그 모드(F4), 카메라 떨림 분리, 변신 사물 피벗 정렬 및 사물 기준 히트박스/카메라 동적 적응 완료  
+**상태:** TSK-015 완료  
+
+**구현 요약:**
+1. **디버그 모드 (`HiderController.cs`, `PropMorpher.cs`, `HiderHUD.cs`)**:
+   - `F4` 키 및 인스펙터 토글 지원.
+   - 활성화 시 변신 쿨타임(0s), 정밀 복제권(무제한 차감 없음), 변신 직후 이동 잠금(0s) 해제.
+   - HUD에 `[E] PRECISION: [DEBUG: INF] [F4 ON]` 및 `[DEBUG: NO CD]` 실시간 표시.
+2. **미세 떨림(Twitch) 카메라 흔들림 분리 (`RobotClueModule.cs`)**:
+   - `visualRoot` 자동 바인딩 보강 (`VisualModel` 직접 캐싱).
+   - 주기적 미세 떨림 발생 시 플레이어 본체 `Transform` 및 카메라 회전을 절대 변경하지 않고 오직 `visualRoot.localRotation`만 딸깍거리도록 격리.
+3. **변신 사물 렌더링 & 바닥(Y=0) 피벗 정렬 (`PropMorpher.cs`, `PropObject.cs`)**:
+   - `visualRoot`에 대상 사물의 실제 스케일(`lossyScale`) 반영.
+   - 메쉬 바운드 최하단(`sourceMesh.bounds.min.y`)을 계산하여 어떤 피벗 위치를 가진 사물이라도 바닥면이 로컬 `Y = 0`에 정확히 밀착되도록 오프셋 자동 계산.
+   - 기본 로봇 복원 시 0벡터 방지 안전 가드 적용.
+4. **변신 사물 기준 히트박스 & 이동/카메라 동적 적응 (`PropMorpher.cs`, `HiderController.cs`)**:
+   - 사물 크기에 맞춰 `CharacterController`의 `radius`, `height`, `center`, `stepOffset`을 비례 계산하여 물리 캐시 리프레시와 함께 적용.
+   - 사물 높이에 맞춰 `cameraTarget` 로컬 Y축 및 3인칭 카메라 거리를 동적으로 피팅하여 사물 크기에 완전히 일체화된 조작감 제공.
+5. Unity Editor 컴파일 오류 0개 및 TMP 폰트 경고 대응 완료.
+
+---
+
+### 📨 [2026-10-17] Antigravity $\rightarrow$ Codex
+**제목:** TSK-016 Static Batching(Combined Mesh) 우회, 순수 원본 에셋 메쉬 보존 및 사물-히트박스-카메라 1:1 일치 완료  
+**상태:** TSK-016 완료  
+
+**구현 요약:**
+1. **Static Batching 우회 & 원본 메쉬 직렬화 (`PropObject.cs`)**:
+   - `originalMesh` 직렬화 필드를 추가하여 런타임에 Play 모드 진입 시 Unity 정적 배칭에 의해 `MeshFilter.sharedMesh`가 `Combined Mesh`로 합쳐지는 문제를 원천 차단.
+   - `GetMesh()` 3단계 안전 장치 적용: 1순위 `originalMesh` -> 2순위 `MeshCollider.sharedMesh` (Static Batching 영향 없는 불변 메쉬) -> 3순위 `MeshFilter.sharedMesh`.
+2. **맵 세팅 자동 정비 (`CyberCityMapSetupTool.cs`)**:
+   - 씬 내 등록되는 모든 소품에 대해 `BatchingStatic` 플래그를 자동 해제(`isStatic = false`).
+   - 3.5m 초과 대형 환경 구조물(5.6m 연속 주차턱 등) 13개를 변신 목록에서 자동 필터링 및 제거.
+3. **사물 외형 - BoxCollider - CharacterController - 카메라 1:1 완전 동기화 (`PropMorpher.cs`, `HiderController.cs`)**:
+   - 순수 원본 메쉬 바운드 크기(`sourceMesh.bounds.size`)를 기준으로 `BoxCollider`(피격 박스)와 `CharacterController`(이동 캡슐)를 동일 크기로 계산.
+   - 바닥 피벗(`Y=0`) 및 중심 오프셋을 사물 로컬 바운드 기준으로 보정하여, 사물이 플레이어 발밑/카메라 정면에 오차 없이 배치.
+4. Unity Roslyn 컴파일 결과 오류 0개 확인.
+
+---

@@ -18,7 +18,13 @@
 /[Bb]uilds/
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
 *.log
+
+# Unity Version Control / Plastic SCM / Collaborate
+.plastic/
+.collab/
 
 # By default unity supports Blender asset imports, *.blend1 blender files do not need to be committed to version control.
 *.blend1
@@ -123,3 +129,7 @@ ehthumbs.db
 Thumbs.db
 desktop.ini
 $RECYCLE.BIN/
+
+# Third-party large assets (Excluded for public repository & license compliance)
+/[Aa]ssets/CyberGirl/
+/[Aa]ssets/CyberGirl.meta

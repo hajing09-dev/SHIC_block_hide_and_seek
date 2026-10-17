@@ -26,6 +26,9 @@ namespace SHIC.Hider
         [SerializeField] private float maxPitch = 70f;
         [SerializeField] private float cameraDistance = 3.5f;
 
+        [Header("디버그 모드 (F4 키로 런타임 토글)")]
+        [SerializeField] private bool debugMode = false;
+
         [Header("사물 변신 설정")]
         [SerializeField] private PropMorpher morpher;
         [SerializeField] private float morphCooldown = 25f;
@@ -48,15 +51,20 @@ namespace SHIC.Hider
         private bool isGrounded;
         private float yaw;
         private float pitch;
+        private Vector3 defaultCameraTargetLocalPos = new Vector3(0, 1.6f, 0);
+        private float currentSpeedMultiplier = 1.0f;
+        private float currentJumpMultiplier = 1.0f;
 
+        public bool DebugMode { get => debugMode; set => SetDebugMode(value); }
         public bool IsLocked => isLocked;
         public bool IsCaptured => isCaptured;
         public PropMorpher Morpher => morpher;
-        public float MorphCooldownNormalized => morphCooldown > 0 ? Mathf.Clamp01(currentMorphCooldownTimer / morphCooldown) : 0f;
-        public float MorphCooldownRemaining => currentMorphCooldownTimer;
+        public float MorphCooldownNormalized => (morphCooldown > 0 && !debugMode) ? Mathf.Clamp01(currentMorphCooldownTimer / morphCooldown) : 0f;
+        public float MorphCooldownRemaining => debugMode ? 0f : currentMorphCooldownTimer;
         public float LockRiskNormalized => maxSafeLockTime > 0 ? Mathf.Clamp01(currentLockTimer / maxSafeLockTime) : 0f;
 
         public event Action<bool> OnLockModeChanged;
+        public event Action<bool> OnDebugModeChanged;
         public event Action OnOverheatWarning;
         public event Action OnCapturedEvent;
 
@@ -65,10 +73,21 @@ namespace SHIC.Hider
             characterController = GetComponent<CharacterController>();
             if (morpher == null) morpher = GetComponent<PropMorpher>();
 
+            if (cameraTarget != null)
+            {
+                defaultCameraTargetLocalPos = cameraTarget.localPosition;
+            }
+
             // 시각 단서 모듈 자동 부착 확인
             if (GetComponent<RobotClueModule>() == null)
             {
                 gameObject.AddComponent<RobotClueModule>();
+            }
+
+            // 디버그 히트박스 시각화 모듈 자동 부착 확인
+            if (GetComponent<HitboxVisualizer>() == null)
+            {
+                gameObject.AddComponent<HitboxVisualizer>();
             }
         }
 
@@ -76,6 +95,13 @@ namespace SHIC.Hider
         {
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
+
+            if (morpher != null)
+            {
+                morpher.DebugMode = debugMode;
+                morpher.OnMorphDimensionsChanged += HandleMorphDimensionsChanged;
+                morpher.OnReverted += HandleReverted;
+            }
 
             if (GameManager.Instance != null)
             {
@@ -85,6 +111,12 @@ namespace SHIC.Hider
 
         private void OnDestroy()
         {
+            if (morpher != null)
+            {
+                morpher.OnMorphDimensionsChanged -= HandleMorphDimensionsChanged;
+                morpher.OnReverted -= HandleReverted;
+            }
+
             if (GameManager.Instance != null)
             {
                 GameManager.Instance.UnregisterHider(this);
@@ -114,6 +146,13 @@ namespace SHIC.Hider
 
         private void HandleCooldowns()
         {
+            if (debugMode)
+            {
+                currentMorphCooldownTimer = 0f;
+                postMorphLockTimer = 0f;
+                return;
+            }
+
             if (currentMorphCooldownTimer > 0f)
             {
                 currentMorphCooldownTimer -= Time.deltaTime;
@@ -147,6 +186,12 @@ namespace SHIC.Hider
             {
                 TryPrecisionMorphToTargetProp();
             }
+
+            // 4. [디버그 모드] F4 키로 쿨타임 및 복제권 무제한 토글
+            if (kb.f4Key.wasPressedThisFrame)
+            {
+                ToggleDebugMode();
+            }
         }
 
         private void HandleMovement()
@@ -167,14 +212,15 @@ namespace SHIC.Hider
                 if (kb.dKey.isPressed) input.x += 1f;
             }
 
-            float currentSpeed = (kb != null && kb.leftShiftKey.isPressed) ? sprintSpeed : moveSpeed;
+            float baseSpeed = (kb != null && kb.leftShiftKey.isPressed) ? sprintSpeed : moveSpeed;
+            float currentSpeed = baseSpeed * currentSpeedMultiplier;
             Vector3 moveDirection = (transform.forward * input.y + transform.right * input.x).normalized;
 
             characterController.Move(moveDirection * currentSpeed * Time.deltaTime);
 
             if (kb != null && kb.spaceKey.wasPressedThisFrame && isGrounded)
             {
-                velocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                velocity.y = Mathf.Sqrt(jumpHeight * currentJumpMultiplier * -2f * gravity);
             }
 
             velocity.y += gravity * Time.deltaTime;
@@ -223,6 +269,91 @@ namespace SHIC.Hider
             Debug.Log($"[HiderController] 고정 모드: {(isLocked ? "활성화 (Locked)" : "해제 (Unlocked)")}");
         }
 
+        /// <summary>
+        /// [디버그 모드] F4 키로 쿨타임 및 복제권 무제한 토글
+        /// </summary>
+        public void ToggleDebugMode()
+        {
+            SetDebugMode(!debugMode);
+        }
+
+        public void SetDebugMode(bool active)
+        {
+            debugMode = active;
+            if (morpher != null)
+            {
+                morpher.DebugMode = debugMode;
+            }
+            if (debugMode)
+            {
+                currentMorphCooldownTimer = 0f;
+                postMorphLockTimer = 0f;
+            }
+            OnDebugModeChanged?.Invoke(debugMode);
+            Debug.Log($"[HiderController] 디버그 모드: {(debugMode ? "🟢 활성화 (쿨타임 0 / 무제한 복제권 / 딜레이 0)" : "🔴 비활성화")}");
+        }
+
+        private void HandleReverted()
+        {
+            currentSpeedMultiplier = 1.0f;
+            currentJumpMultiplier = 1.0f;
+
+            if (cameraTarget != null)
+            {
+                cameraTarget.localPosition = defaultCameraTargetLocalPos;
+                Transform camChild = cameraTarget.childCount > 0 ? cameraTarget.GetChild(0) : null;
+                if (camChild != null)
+                {
+                    camChild.localPosition = new Vector3(0, 0.5f, -3.0f);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 변신한 사물의 크기에 맞춰 3인칭 카메라 높이/거리 및 이동 물리(속도, 점프) 동적 조절
+        /// </summary>
+        private void HandleMorphDimensionsChanged(Vector3 size)
+        {
+            // 1. 사물 부피에 따른 이동 물리(속도 및 점프 높이) 차등 적용
+            float volume = size.x * size.y * size.z;
+            if (volume < 0.15f)
+            {
+                // 소형 소품 (캔, 유리병, 컵 등): 가볍고 민첩하게, 점프는 귀엽게
+                currentSpeedMultiplier = 1.15f;
+                currentJumpMultiplier = 0.65f;
+            }
+            else if (volume > 1.2f)
+            {
+                // 대형 소품 (ATM, 핫도그 카트 등): 묵직하고 신중하게
+                currentSpeedMultiplier = 0.82f;
+                currentJumpMultiplier = 0.60f;
+            }
+            else
+            {
+                // 중형 소품 (박스, 쓰레기통, 실외기 등)
+                currentSpeedMultiplier = 1.0f;
+                currentJumpMultiplier = 1.0f;
+            }
+
+            // 2. 사물 크기별 맞춤 카메라 자동 피팅 (작은 캔도 바로 한눈에 들어오게!)
+            if (cameraTarget != null)
+            {
+                // 작은 캔(0.22m)일 때 targetY는 0.15m~0.2m로 낮아져야 사물이 시야 중앙에 옴
+                float targetY = Mathf.Clamp(size.y * 0.65f, 0.15f, 2.2f);
+                cameraTarget.localPosition = new Vector3(0, targetY, 0);
+
+                // 자식 카메라(PlayerCamera) 거리 동적 피팅
+                Transform camChild = cameraTarget.childCount > 0 ? cameraTarget.GetChild(0) : null;
+                if (camChild != null)
+                {
+                    float propExtent = Mathf.Max(size.x, size.z, size.y * 0.6f);
+                    // 작은 사물은 0.85m까지 줌인되어 사물이 크게 보이고, 큰 사물은 최대 4.0m까지 줌아웃
+                    float targetDist = Mathf.Clamp(propExtent * 2.2f, 0.85f, 4.0f);
+                    camChild.localPosition = new Vector3(0, Mathf.Min(0.35f, targetY * 0.35f), -targetDist);
+                }
+            }
+        }
+
         private void HandleLockRisk()
         {
             currentLockTimer += Time.deltaTime;
@@ -240,13 +371,13 @@ namespace SHIC.Hider
         /// </summary>
         public bool TryPrecisionMorphToTargetProp()
         {
-            if (currentMorphCooldownTimer > 0f)
+            if (!debugMode && currentMorphCooldownTimer > 0f)
             {
                 Debug.Log($"[HiderController] 변신 쿨타임 중: {currentMorphCooldownTimer:F1}s 남음");
                 return false;
             }
 
-            if (morpher != null && morpher.CurrentPrecisionTokens <= 0)
+            if (!debugMode && morpher != null && morpher.CurrentPrecisionTokens <= 0)
             {
                 Debug.LogWarning("[HiderController] 정밀 복제권이 부족합니다! (R키를 눌러 무작위 변신을 사용하세요)");
                 return false;
@@ -293,7 +424,7 @@ namespace SHIC.Hider
         /// </summary>
         public bool TryRandomMorph()
         {
-            if (currentMorphCooldownTimer > 0f)
+            if (!debugMode && currentMorphCooldownTimer > 0f)
             {
                 Debug.Log($"[HiderController] 변신 쿨타임 중: {currentMorphCooldownTimer:F1}s 남음");
                 return false;
@@ -310,8 +441,16 @@ namespace SHIC.Hider
 
         private void ApplyPostMorphDelay()
         {
-            currentMorphCooldownTimer = morphCooldown;
-            postMorphLockTimer = postMorphMovementLockDuration;
+            if (debugMode)
+            {
+                currentMorphCooldownTimer = 0f;
+                postMorphLockTimer = 0f;
+            }
+            else
+            {
+                currentMorphCooldownTimer = morphCooldown;
+                postMorphLockTimer = postMorphMovementLockDuration;
+            }
         }
 
         /// <summary>

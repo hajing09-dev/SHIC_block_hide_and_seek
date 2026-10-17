@@ -38,6 +38,13 @@ namespace SHIC.Hider
         {
             if (propMorpher == null) propMorpher = GetComponent<PropMorpher>();
             if (hiderController == null) hiderController = GetComponent<HiderController>();
+            if (visualRoot == null)
+            {
+                if (propMorpher != null && propMorpher.VisualRoot != null)
+                    visualRoot = propMorpher.VisualRoot.transform;
+                else
+                    visualRoot = transform.Find("VisualModel");
+            }
         }
 
         private void Start()
@@ -104,6 +111,14 @@ namespace SHIC.Hider
         private void HandleMorphed(string propName)
         {
             if (hiderController != null && hiderController.IsCaptured) return;
+
+            if (visualRoot == null)
+            {
+                if (propMorpher != null && propMorpher.VisualRoot != null)
+                    visualRoot = propMorpher.VisualRoot.transform;
+                else
+                    visualRoot = transform.Find("VisualModel");
+            }
 
             isClueActive = true;
             PositionLedOnProp();
@@ -195,8 +210,20 @@ namespace SHIC.Hider
 
                 if (!isClueActive) break;
 
-                // 미세 떨림 (0.15초간 살짝 딸깍)
-                Transform targetTransform = visualRoot != null ? visualRoot : transform;
+                // visualRoot 캐싱 보강
+                if (visualRoot == null)
+                {
+                    if (propMorpher != null && propMorpher.VisualRoot != null)
+                        visualRoot = propMorpher.VisualRoot.transform;
+                    else
+                        visualRoot = transform.Find("VisualModel");
+                }
+
+                // visualRoot가 없을 경우 절대 transform(루트/카메라)을 흔들지 않고 스킵
+                if (visualRoot == null) continue;
+
+                // 미세 떨림: 오직 visualRoot 로컬 회전만 변경하여 카메라 화면 흔들림 완전 차단
+                Transform targetTransform = visualRoot;
                 Quaternion originalRot = targetTransform.localRotation;
                 float elapsed = 0f;
 
