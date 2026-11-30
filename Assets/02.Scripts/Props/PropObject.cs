@@ -11,6 +11,41 @@ namespace SHIC.Props
         [Header("사물 정보")]
         [SerializeField] private string propName = "Prop";
         [SerializeField] private Vector3 centerOffset = Vector3.zero;
+        [Header("변신 품질 / 시연용 제외 설정")]
+        [SerializeField] private bool allowMorph = true;
+        [SerializeField] private bool allowSmallMorph;
+        [Tooltip("단면 메쉬의 뒷면도 표시. 실제 구멍/없는 면을 메우지는 않습니다.")]
+        [SerializeField] private bool doubleSidedMorph;
+        [SerializeField] private Material[] morphMaterialOverrides;
+        private Material[] correctedMaterials;
+        public bool IsMorphAllowed
+        {
+            get
+            {
+                if (!allowMorph) return false;
+                var mesh = GetMesh(); if (mesh == null) return false;
+                var size = Vector3.Scale(mesh.bounds.size, GetScale());
+                return allowSmallMorph || (Mathf.Max(size.x, Mathf.Max(size.y, size.z)) >= .45f && size.x * size.y * size.z >= .02f);
+            }
+        }
+        public Material[] GetMorphMaterials()
+        {
+            var source = morphMaterialOverrides != null && morphMaterialOverrides.Length > 0 ? morphMaterialOverrides : GetMaterials();
+            if (!doubleSidedMorph) return source;
+            if (correctedMaterials != null) return correctedMaterials;
+            correctedMaterials = new Material[source.Length];
+            for (int i = 0; i < source.Length; i++)
+            {
+                if (source[i] == null) continue;
+                var material = new Material(source[i]);
+                if (material.HasProperty("_Cull")) material.SetFloat("_Cull", 0);
+                if (material.HasProperty("_CullMode")) material.SetFloat("_CullMode", 0);
+                correctedMaterials[i] = material;
+            }
+            return correctedMaterials;
+        }
+        private void OnDestroy()
+        { if (correctedMaterials != null) foreach (var material in correctedMaterials) if (material != null) Destroy(material); }
 
         [Header("컴포넌트 캐싱 (비어있을 시 자동 탐색)")]
         [SerializeField] private Mesh originalMesh;

@@ -44,6 +44,8 @@ namespace SHIC.Hider
         private float defaultControllerRadius = 0.4f;
         private Vector3 defaultControllerCenter = new Vector3(0, 0.9f, 0);
         private float defaultControllerStepOffset = 0.3f;
+        private float defaultSkinWidth = .08f;
+        private float defaultMinMoveDistance;
 
         public GameObject VisualRoot => visualRoot;
         public bool IsMorphed => isMorphed;
@@ -110,6 +112,8 @@ namespace SHIC.Hider
             {
                 defaultControllerHeight = characterController.height;
                 defaultControllerRadius = characterController.radius;
+                defaultSkinWidth = characterController.skinWidth;
+                defaultMinMoveDistance = characterController.minMoveDistance;
                 defaultControllerCenter = characterController.center;
                 defaultControllerStepOffset = characterController.stepOffset;
             }
@@ -137,6 +141,7 @@ namespace SHIC.Hider
         public bool MorphTo(IProp prop, bool isPrecision = true)
         {
             if (prop == null) return false;
+            if (prop is PropObject candidate && !candidate.IsMorphAllowed) return false;
 
             // 정밀 타겟 복제일 경우 토큰 잔여량 확인 및 차감 (디버그 모드일 때는 무제한 복제 허용)
             if (isPrecision && !debugMode)
@@ -151,7 +156,7 @@ namespace SHIC.Hider
             }
 
             Mesh sourceMesh = prop.GetMesh();
-            Material[] sourceMaterials = prop.GetMaterials();
+            Material[] sourceMaterials = prop is PropObject configured ? configured.GetMorphMaterials() : prop.GetMaterials();
 
             if (sourceMesh == null)
             {
@@ -173,25 +178,36 @@ namespace SHIC.Hider
             // 2. 사물 실제 스케일 및 바닥(Y=0) 피벗 정렬
             Vector3 propScale = prop.GetScale();
             if (propScale == Vector3.zero) propScale = Vector3.one;
+            // Preserve authored pitch/roll (e.g. a mesh imported on its side); player controls yaw.
+            var sourceTransform = (prop as Component)?.transform;
+            Quaternion tilt = sourceTransform != null ? Quaternion.Inverse(Quaternion.Euler(0, sourceTransform.eulerAngles.y, 0)) *
+                sourceTransform.rotation : Quaternion.identity;
+            Bounds aligned = new Bounds();
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 corner = sourceMesh.bounds.center + Vector3.Scale(sourceMesh.bounds.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                Vector3 point = tilt * Vector3.Scale(corner, propScale);
+                if (i == 0) aligned = new Bounds(point, Vector3.zero); else aligned.Encapsulate(point);
+            }
 
             if (visualRoot != null)
             {
                 visualRoot.transform.localScale = propScale;
-                visualRoot.transform.localRotation = Quaternion.identity;
+                visualRoot.transform.localRotation = tilt;
 
                 // 메쉬 바운드의 최하단(min.y)과 XZ 중심을 계산하여
                 // 사물의 바닥면이 로컬 Y = 0에 닿고 중심이 로컬 (0, 0)에 오도록 정렬
-                Bounds meshBounds = sourceMesh.bounds;
-                float bottomOffsetY = -meshBounds.min.y * propScale.y;
-                float centerOffsetX = -meshBounds.center.x * propScale.x;
-                float centerOffsetZ = -meshBounds.center.z * propScale.z;
+                float bottomOffsetY = -aligned.min.y;
+                float centerOffsetX = -aligned.center.x;
+                float centerOffsetZ = -aligned.center.z;
 
                 visualRoot.transform.localPosition = new Vector3(centerOffsetX, bottomOffsetY, centerOffsetZ);
             }
 
             // 3. 콜라이더 및 CharacterController 히트박스 크기 조정
             // 메쉬의 원본 바운드에 사물 스케일을 적용하여 회전 무관 순수 로컬 크기 산출
-            Vector3 localSize = Vector3.Scale(sourceMesh.bounds.size, propScale);
+            Vector3 localSize = aligned.size;
 
             // 안전 가드: 크기가 너무 작지 않도록 보정
             localSize.x = Mathf.Max(localSize.x, 0.08f);
@@ -211,19 +227,20 @@ namespace SHIC.Hider
             {
                 characterController.enabled = false;
 
-                // 수평 반경: 최소/최대 폭을 자연스럽게 보간하여 틈새 이동성과 외형 판정의 균형 확보
+                // 짧은 수평 폭과 높이 안에 캡슐을 맞춰 얇고 긴 사물의 과대 반경을 방지한다.
                 float minHorizontal = Mathf.Min(localSize.x, localSize.z);
-                float maxHorizontal = Mathf.Max(localSize.x, localSize.z);
-                float idealRadius = Mathf.Lerp(minHorizontal, maxHorizontal, 0.35f) * 0.5f;
+                float idealRadius = Mathf.Min(minHorizontal * .45f, localSize.y * .45f);
 
-                // 최소 0.06m (작은 캔/병이 좁은 틈새 통과 가능) ~ 최대 0.85m (골목길/문 통과 가능)
-                float ccRadius = Mathf.Clamp(idealRadius, 0.06f, 0.85f);
+                // 아주 작은 사물도 유지하되 반경은 0.025~0.45m로 제한한다.
+                float ccRadius = Mathf.Clamp(idealRadius, 0.025f, 0.45f);
                 // Unity CC 제약: height >= radius * 2.05f
                 float ccHeight = Mathf.Max(localSize.y, ccRadius * 2.05f);
 
                 characterController.radius = ccRadius;
                 characterController.height = ccHeight;
                 characterController.center = new Vector3(0, ccHeight * 0.5f, 0);
+                characterController.skinWidth = Mathf.Clamp(ccRadius * .1f, .002f, .02f);
+                characterController.minMoveDistance = 0;
 
                 // 작은 사물에서 캡슐 붕괴 및 에러 방지용 stepOffset 동적 클램핑
                 characterController.stepOffset = Mathf.Min(0.3f, ccHeight * 0.35f);
@@ -252,7 +269,7 @@ namespace SHIC.Hider
 
             foreach (var prop in allProps)
             {
-                if (prop != null && prop.isActiveAndEnabled && !prop.transform.IsChildOf(transform) && prop.GetMesh() != null)
+                if (prop != null && prop.isActiveAndEnabled && !prop.transform.IsChildOf(transform) && prop.IsMorphAllowed)
                 {
                     validProps.Add(prop);
                 }
@@ -302,6 +319,8 @@ namespace SHIC.Hider
                 characterController.radius = defaultControllerRadius > 0 ? defaultControllerRadius : 0.4f;
                 characterController.center = defaultControllerCenter;
                 characterController.stepOffset = defaultControllerStepOffset > 0 ? defaultControllerStepOffset : 0.3f;
+                characterController.skinWidth = defaultSkinWidth;
+                characterController.minMoveDistance = defaultMinMoveDistance;
                 characterController.enabled = true;
             }
 

@@ -19,8 +19,8 @@ namespace SHIC.EditorTools
     public static class PrototypeUIBuilder
     {
         private const string CanvasName = "[SHIC_Ingame_UI]";
-        private static readonly Color PanelColor = new Color(0.02f, 0.06f, 0.09f, 0.82f);
-        private static readonly Color Cyan = new Color(0.15f, 0.85f, 1f, 1f);
+        private static readonly Color PanelColor = SeekUI.Surface;
+        private static readonly Color Cyan = SeekUI.Accent;
         private static readonly Color Red = new Color(1f, 0.12f, 0.12f, 1f);
         private static readonly Color Amber = new Color(1f, 0.72f, 0.08f, 1f);
         private static TMP_FontAsset cachedFontAsset;
@@ -28,6 +28,19 @@ namespace SHIC.EditorTools
         [MenuItem("Tools/SHIC Block Hunt/Build Ingame UI Canvas")]
         public static void BuildIngameUICanvas()
         {
+            // Booth UI is owned by its persistent session; adding a scene Canvas duplicates it.
+            if (Object.FindFirstObjectByType<BoothBootstrap>(FindObjectsInactive.Include) != null ||
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == BoothSessionFlow.GameScene)
+            {
+                Debug.Log("[PrototypeUIBuilder] Booth UI is generated automatically by BoothSessionUI. Play MainMenu; no Canvas rebuild is needed.");
+                return;
+            }
+            bool networkScene = Object.FindFirstObjectByType<NetworkHuntRound>(FindObjectsInactive.Include) != null;
+            if (networkScene)
+            {
+                Debug.Log("[PrototypeUIBuilder] Network game scenes use the shared SEEK HUD at runtime. No additional Canvas is needed; start booth maps from MainMenu.");
+                return;
+            }
             Canvas existingCanvas = FindNamedCanvas();
             if (existingCanvas != null)
             {

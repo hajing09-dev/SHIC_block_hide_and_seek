@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 474dc35157254c528bd38b7a5a047d9e, type: 3}
+  m_Name: CyberCityBalance
+  m_EditorClassIdentifier: Assembly-CSharp::SHIC.Core.BalanceConfig
+  readyDuration: 30
+  roundHardCap: 300
+  initialBattery: 180
+  maxBatteryCap: 210
+  batteryRewardOnCapture: 25
+  batteryPenaltyOnMiss: 7
+  shockRange: 10
+  shockCooldown: 2.5

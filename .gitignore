@@ -133,3 +133,9 @@ $RECYCLE.BIN/
 # Third-party large assets (Excluded for public repository & license compliance)
 /[Aa]ssets/CyberGirl/
 /[Aa]ssets/CyberGirl.meta
+
+# Internal
+AI_SYNC.md
+ARCHITECTURE.md
+GAME_DESIGN_FINAL.md
+TASK_BOARD.md
