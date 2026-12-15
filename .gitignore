@@ -16,6 +16,7 @@
 /[Oo]bj/
 /[Bb]uild/
 /[Bb]uilds/
+/[Bb]ulids/
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
 /[Mm]emoryCaptures/
@@ -133,6 +134,13 @@ $RECYCLE.BIN/
 # Third-party large assets (Excluded for public repository & license compliance)
 /[Aa]ssets/CyberGirl/
 /[Aa]ssets/CyberGirl.meta
+
+# Local environment variables
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
 
 # Internal
 AI_SYNC.md

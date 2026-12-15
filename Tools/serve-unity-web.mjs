@@ -1,4 +1,5 @@
-// node Tools/serve-unity-web.mjs Bulids/NetworkHuntTest [port]
+// node Tools/serve-unity-web.mjs <build-folder> [port] [--qr]
+// To enable --qr, first run npm ci --prefix Tools.
 // Local development server; Unity's Temp cleanup does not remove this script.
 import http from 'node:http';
 import path from 'node:path';
@@ -6,15 +7,27 @@ import fs from 'node:fs';
 import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGzip } from 'node:zlib';
 
-const root = path.resolve(process.argv[2] || 'Bulids/NetworkHuntTest');
-const port = Number(process.argv[3] || 8080);
+const args = process.argv.slice(2);
+const [buildFolder, requestedPort] = args.filter((arg) => arg !== '--qr');
+const root = path.resolve(buildFolder || 'Bulids/NetworkHuntTest');
+const port = Number(requestedPort || 8080);
 if (!fs.existsSync(path.join(root, 'index.html'))) throw new Error('Build index.html not found: ' + root);
+const booth = args.includes('--qr') ? await import('./booth-qr.mjs').catch((error) => {
+  if (error.code === 'ERR_MODULE_NOT_FOUND' && error.message.includes('qrcode-generator')) {
+    throw new Error('Install the QR dependency first: npm ci --prefix Tools', { cause: error });
+  }
+  throw error;
+}) : null;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
 http.createServer((req, res) => {
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405).end(); return; }
   let file;
   try {
     let pathname = decodeURIComponent(new URL(req.url, 'http://local').pathname);
+    if (booth && pathname === booth.boothPath) {
+      booth.serveBoothPage(req, res);
+      return;
+    }
     if (pathname.endsWith('/')) pathname += 'index.html';
     file = path.resolve(root, '.' + pathname);
     if (!file.startsWith(root + path.sep) || !fs.statSync(file).isFile()) throw new Error();
@@ -33,4 +46,8 @@ http.createServer((req, res) => {
   if (gzip) streams.push(createGzip());
   streams.push(res);
   pipeline(...streams, error => { if (error) console.error(error.message); });
-}).listen(port, '0.0.0.0', () => console.log(`Serving ${root} on port ${port}`));
+}).listen(port, '0.0.0.0', function () {
+  const actualPort = this.address().port;
+  console.log(`Serving ${root} on port ${actualPort}`);
+  if (booth) console.log(`Booth QR on this PC: http://127.0.0.1:${actualPort}${booth.boothPath}`);
+});
